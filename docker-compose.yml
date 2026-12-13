@@ -1,6 +1,6 @@
 services:
   nginx:
-    image: nginx:1.29-alpine
+    image: nginx:1.31-alpine
     ports:
       - "80:80" # einziger Port, der nach außen offen ist
     volumes:
