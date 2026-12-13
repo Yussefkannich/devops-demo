@@ -1,11 +1,16 @@
 name: CI
 
-# Läuft bei jedem Push auf main, bei jedem Pull Request und auf Knopfdruck.
+# Läuft bei jedem Push auf main, bei jedem Pull Request, auf Knopfdruck
+# und jede Nacht. Der nächtliche Lauf baut das Image frisch (mit den neuesten
+# Debian-Patches) und scannt es: So fällt eine neu bekannte Lücke auf,
+# auch wenn am Code nichts geändert wurde.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "17 2 * * *" # täglich 02:17 UTC (03:17 deutsche Winterzeit)
 
 # Minimale Rechte: Der Workflow darf das Repo nur lesen.
 permissions:
@@ -94,9 +99,10 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: App-Image bauen
-        run: docker build -t devops-demo-app:${{ github.sha }} app
+        # --pull: immer das aktuelle Basis-Image holen
+        run: docker build --pull -t devops-demo-app:${{ github.sha }} app
 
-      - name: Trivy-Scan
+      - name: Trivy-Scan App-Image (blockierend)
         # Feste Version statt @master: Im März 2026 wurden fast alle alten Tags
         # dieser Action von Angreifern umgebogen. v0.36.0 ist ein unveränderliches Release.
         uses: aquasecurity/trivy-action@v0.36.0
@@ -107,3 +113,31 @@ jobs:
           ignore-unfixed: true # nur Lücken melden, für die es schon einen Fix gibt
           exit-code: "1"       # Pipeline schlägt fehl, wenn etwas gefunden wird
           format: table
+
+      # Nginx und Postgres sind fremde Images: Wir bauen sie nicht selbst, also
+      # können wir Lücken darin nur durch ein neueres Image beheben
+      # ("docker compose pull", siehe scripts/update.sh). Deshalb nur Bericht,
+      # kein Abbruch.
+      - name: Trivy-Bericht Nginx (nur Info)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: nginx:1.29-alpine
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+          format: table
+          skip-setup-trivy: true
+
+      - name: Trivy-Bericht Postgres (nur Info)
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: postgres:17-alpine
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+          format: table
+          skip-setup-trivy: true

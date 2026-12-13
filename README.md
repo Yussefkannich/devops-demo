@@ -85,6 +85,30 @@ Bei jedem Push auf `main` und bei jedem Pull Request läuft
 Stack und Scan starten erst, wenn die Tests grün sind. Ergebnisse: Reiter
 **Actions** im GitHub-Repo.
 
+## Patching
+
+Sicherheitsupdates kommen auf drei Wegen:
+
+| Was | Wie | Wann |
+|---|---|---|
+| Python-Pakete, Nginx-/Postgres-Version, GitHub Actions | Dependabot öffnet einen Pull Request, die CI prüft ihn | montags |
+| Debian-Pakete im App-Image | nächtlicher CI-Lauf baut frisch und scannt mit Trivy | jede Nacht |
+| laufende Umgebung auf dem Server | `scripts/update.sh` | nach Bedarf oder per Cron |
+
+Schlägt der nächtliche Scan an, verschickt GitHub eine Mail. Dann reicht auf dem
+Server:
+
+```bash
+./scripts/update.sh
+```
+
+Das Skript holt den neuesten Stand aus Git, zieht neue Nginx- und
+Postgres-Images, baut das App-Image ohne Cache neu, tauscht die Container aus
+und prüft die Datenbankverbindung. Die Daten bleiben erhalten.
+
+Ein Sprung auf eine neue PostgreSQL-Hauptversion (z. B. 17 auf 18) ist von
+Dependabot ausgenommen: Er braucht eine Datenmigration und wird von Hand geplant.
+
 ## Logs und Stoppen
 
 ```bash
