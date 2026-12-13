@@ -1,0 +1,7 @@
+# Was nicht ins Image gehört
+tests/
+.pytest_cache/
+__pycache__/
+*.pyc
+requirements-dev.txt
+pytest.ini

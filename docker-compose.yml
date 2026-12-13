@@ -1,0 +1,70 @@
+services:
+  nginx:
+    image: nginx:1.29-alpine
+    ports:
+      - "80:80" # einziger Port, der nach außen offen ist
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - frontend # Nginx kennt nur die App, nicht die Datenbank
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      # wget steckt im Alpine-Image (BusyBox). 127.0.0.1 statt localhost,
+      # damit kein IPv6-Versuch dazwischenfunkt.
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/nginx-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    restart: unless-stopped
+
+  app:
+    build: ./app
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    networks:
+      - frontend # damit Nginx die App erreicht
+      - backend  # damit die App die Datenbank erreicht
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db-daten:/var/lib/postgresql/data # Daten überleben einen Neustart
+    networks:
+      - backend # nur die App kommt an die Datenbank heran
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+networks:
+  frontend: {}
+  backend:
+    # internal: kein Weg nach draußen, keine veröffentlichten Ports.
+    # Die Datenbank ist damit weder aus dem Internet noch vom Host-LAN erreichbar.
+    internal: true
+
+volumes:
+  db-daten:

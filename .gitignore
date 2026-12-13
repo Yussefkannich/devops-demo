@@ -1,0 +1,7 @@
+# Zugangsdaten gehören nie ins Repository
+.env
+
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/

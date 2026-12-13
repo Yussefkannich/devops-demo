@@ -1,0 +1,3 @@
+# Nur zum Entwickeln und Testen, kommt nicht ins Image.
+-r requirements.txt
+pytest>=8,<9
