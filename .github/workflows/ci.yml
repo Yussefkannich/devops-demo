@@ -102,6 +102,15 @@ jobs:
         # --pull: immer das aktuelle Basis-Image holen
         run: docker build --pull -t devops-demo-app:${{ github.sha }} app
 
+      - name: Fremde Images aus docker-compose.yml lesen
+        id: images
+        # Nicht doppelt pflegen: Was in der Compose-Datei steht, wird gescannt.
+        # Hebt Dependabot dort die Version an, scannt die Pipeline automatisch mit.
+        run: |
+          config=$(docker compose --env-file .env.example config --format json)
+          echo "nginx=$(jq -r '.services.nginx.image' <<<"$config")" >> "$GITHUB_OUTPUT"
+          echo "db=$(jq -r '.services.db.image' <<<"$config")" >> "$GITHUB_OUTPUT"
+
       - name: Trivy-Scan App-Image (blockierend)
         # Feste Version statt @master: Im März 2026 wurden fast alle alten Tags
         # dieser Action von Angreifern umgebogen. v0.36.0 ist ein unveränderliches Release.
@@ -123,7 +132,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: nginx:1.29-alpine
+          image-ref: ${{ steps.images.outputs.nginx }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "0"
@@ -135,7 +144,7 @@ jobs:
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: image
-          image-ref: postgres:17-alpine
+          image-ref: ${{ steps.images.outputs.db }}
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "0"
