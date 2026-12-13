@@ -1,5 +1,7 @@
 # devops-demo
 
+[![CI](https://github.com/Yussefkannich/devops-demo/actions/workflows/ci.yml/badge.svg)](https://github.com/Yussefkannich/devops-demo/actions/workflows/ci.yml)
+
 Drei Container mit Docker Compose:
 
 | Dienst | Aufgabe | Erreichbar |
@@ -68,6 +70,20 @@ Die Tests kommen nicht ins Image (`app/.dockerignore`).
 docker compose exec nginx ping -c1 -W1 db   # muss fehlschlagen: bad address 'db'
 docker compose exec app python -c "import socket; print(socket.gethostbyname('db'))"  # IP der DB
 ```
+
+## CI-Pipeline
+
+Bei jedem Push auf `main` und bei jedem Pull Request läuft
+`.github/workflows/ci.yml` mit drei Jobs:
+
+| Job | Was passiert |
+|---|---|
+| Tests | pytest unter Python 3.13, derselben Version wie im Image |
+| Stack | alle drei Container starten, auf "healthy" warten, Endpunkte und Netztrennung prüfen |
+| Image-Scan | das App-Image mit Trivy auf bekannte Lücken (HIGH/CRITICAL) prüfen |
+
+Stack und Scan starten erst, wenn die Tests grün sind. Ergebnisse: Reiter
+**Actions** im GitHub-Repo.
 
 ## Logs und Stoppen
 

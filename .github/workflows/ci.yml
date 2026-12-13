@@ -1,0 +1,109 @@
+name: CI
+
+# Läuft bei jedem Push auf main, bei jedem Pull Request und auf Knopfdruck.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Minimale Rechte: Der Workflow darf das Repo nur lesen.
+permissions:
+  contents: read
+
+# Läuft schon ein Durchlauf für denselben Branch, wird der alte abgebrochen.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 1. Unit-Tests: schnell, ohne Docker, unter derselben Python-Version wie das Image.
+  tests:
+    name: Tests (Python 3.13)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13" # muss zu "FROM python:3.13-slim" im Dockerfile passen
+          cache: pip
+          cache-dependency-path: app/requirements*.txt
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements-dev.txt
+
+      - name: pytest
+        run: pytest -v
+
+  # 2. Smoke-Test: den kompletten Stack hochfahren und von außen prüfen.
+  stack:
+    name: Stack hochfahren und prüfen
+    needs: tests
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: devops-demo
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: .env mit Zufallspasswort anlegen
+        run: |
+          cp .env.example .env
+          # Für jeden Lauf ein neues Passwort; es existiert nur auf dem Runner.
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+
+      - name: Compose-Datei prüfen
+        run: docker compose config --quiet
+
+      - name: Stack starten und auf "healthy" warten
+        run: docker compose up -d --build --wait --wait-timeout 120
+
+      - name: Endpunkte prüfen
+        run: |
+          set -e
+          curl -fsS http://localhost/nginx-health
+          curl -fsS http://localhost/ | grep -q "Hallo DevOps"
+          curl -fsS http://localhost/health | grep -q '"status":"ok"'
+          curl -fsS http://localhost/db | grep -q '"datenbank":"verbunden"'
+          echo "Alle Endpunkte antworten."
+
+      - name: Netztrennung prüfen (Nginx darf die DB nicht sehen)
+        run: |
+          if docker compose exec -T nginx ping -c1 -W1 db; then
+            echo "FEHLER: Nginx erreicht die Datenbank"; exit 1
+          fi
+          echo "OK: Nginx kann 'db' nicht auflösen."
+
+      - name: Logs bei Fehler ausgeben
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Aufräumen
+        if: always()
+        run: docker compose down -v
+
+  # 3. Sicherheitsscan: bekannte Lücken im App-Image finden.
+  scan:
+    name: Image-Scan (Trivy)
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: App-Image bauen
+        run: docker build -t devops-demo-app:${{ github.sha }} app
+
+      - name: Trivy-Scan
+        # Feste Version statt @master: Im März 2026 wurden fast alle alten Tags
+        # dieser Action von Angreifern umgebogen. v0.36.0 ist ein unveränderliches Release.
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: devops-demo-app:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true # nur Lücken melden, für die es schon einen Fix gibt
+          exit-code: "1"       # Pipeline schlägt fehl, wenn etwas gefunden wird
+          format: table
