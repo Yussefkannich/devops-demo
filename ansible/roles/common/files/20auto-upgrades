@@ -1,0 +1,4 @@
+// Von Ansible verwaltet (Rolle common).
+// Täglich Paketlisten holen und Sicherheitsupdates einspielen.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";

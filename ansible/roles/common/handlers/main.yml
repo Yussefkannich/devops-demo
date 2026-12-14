@@ -1,0 +1,6 @@
+---
+# Der Dienst heißt unter Ubuntu "ssh". Bestehende Verbindungen bleiben offen.
+- name: SSH neu starten
+  ansible.builtin.service:
+    name: ssh
+    state: restarted

@@ -1,0 +1,5 @@
+---
+# Ansible meldet die Architektur anders, als apt sie nennt.
+docker_apt_arch:
+  x86_64: amd64
+  aarch64: arm64

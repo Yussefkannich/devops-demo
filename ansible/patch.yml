@@ -1,0 +1,36 @@
+---
+# Patcht den Server: erst das Betriebssystem, dann die Container.
+# Aufruf: ansible-playbook patch.yml --ask-vault-pass
+- name: Server und Umgebung patchen
+  hosts: server
+  become: true
+  tasks:
+    - name: Systemupdates einspielen
+      ansible.builtin.apt:
+        upgrade: dist
+        update_cache: true
+        autoremove: true
+
+    # Ubuntu legt diese Datei an, wenn ein Update (z. B. Kernel) einen Neustart braucht.
+    - name: Prüfen, ob ein Neustart nötig ist
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: patch_neustart
+
+    # Wartet, bis der Server wieder per SSH erreichbar ist. Die Container
+    # kommen von selbst zurück (restart: unless-stopped).
+    - name: Server neu starten
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: patch_neustart.stat.exists
+
+    # Das Skript baut das App-Image immer neu, deshalb zählt jeder Lauf als Änderung.
+    - name: Container aktualisieren (scripts/update.sh)
+      ansible.builtin.command:
+        cmd: "{{ app_dir }}/scripts/update.sh"
+      register: patch_update
+      changed_when: true
+
+    - name: Ausgabe des Update-Skripts zeigen
+      ansible.builtin.debug:
+        var: patch_update.stdout_lines

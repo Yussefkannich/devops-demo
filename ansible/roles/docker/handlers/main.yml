@@ -1,0 +1,4 @@
+---
+- name: Paketlisten neu holen
+  ansible.builtin.apt:
+    update_cache: true

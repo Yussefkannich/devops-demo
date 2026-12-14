@@ -1,0 +1,58 @@
+---
+# Docker CE aus dem offiziellen Docker-Repo, nicht das ältere Paket von Ubuntu.
+
+- name: Hilfspakete für das Docker-Repo installieren
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - python3-debian # braucht das Modul deb822_repository
+    state: present
+
+- name: Ordner für Repo-Schlüssel anlegen
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Schlüssel des Docker-Repos holen
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/ubuntu/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+# signed_by: Der Schlüssel gilt nur für dieses eine Repo, nicht für alle Paketquellen.
+- name: Docker-Repo eintragen
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/ubuntu
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: "{{ docker_apt_arch[ansible_facts['architecture']] }}"
+    signed_by: /etc/apt/keyrings/docker.asc
+  notify: Paketlisten neu holen
+
+# Sofort ausführen: Die Pakete im nächsten Task gibt es erst mit den neuen Listen.
+- name: Paketlisten jetzt aktualisieren, falls das Repo neu ist
+  ansible.builtin.meta: flush_handlers
+
+# Bewusst kein Benutzer in der Gruppe "docker": Die Gruppe ist so mächtig wie root.
+- name: Docker CE und Compose-Plugin installieren
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-buildx-plugin # baut das App-Image
+      - docker-compose-plugin
+    state: present
+
+- name: Docker starten und beim Booten aktivieren
+  ansible.builtin.service:
+    name: docker
+    state: started
+    enabled: true

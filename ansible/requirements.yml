@@ -1,0 +1,8 @@
+---
+# Collections, die nicht in ansible-core stecken.
+# Installieren: ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: community.general # ufw
+    version: ">=9.0.0"
+  - name: community.docker # docker_compose_v2
+    version: ">=3.10.0"

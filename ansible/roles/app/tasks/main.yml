@@ -1,0 +1,58 @@
+---
+# Rollt die Umgebung aus: Code holen, .env schreiben, Stack starten, prüfen.
+
+# Bricht früh und verständlich ab, statt später mit einem Platzhalter-Passwort zu starten.
+- name: Prüfen, ob das DB-Passwort aus dem Vault gesetzt ist
+  ansible.builtin.assert:
+    that:
+      - vault_postgres_password is defined
+      - vault_postgres_password | length > 0
+      - vault_postgres_password != 'hier-ein-eigenes-passwort'
+    fail_msg: >-
+      vault_postgres_password fehlt. Lege group_vars/all/vault.yml mit
+      "ansible-vault create" an (Vorlage: vault.yml.example).
+    quiet: true
+
+- name: Git installieren
+  ansible.builtin.apt:
+    name: git
+    state: present
+
+# Meldet nur dann "changed", wenn es im Repo neue Commits gibt.
+- name: Repo klonen oder aktualisieren
+  ansible.builtin.git:
+    repo: "{{ app_repo_url }}"
+    dest: "{{ app_dir }}"
+    version: "{{ app_repo_version }}"
+  register: app_repo
+
+# 0600: Nur root darf das Passwort lesen. diff: false hält es aus der Ausgabe
+# von "--diff" heraus.
+- name: .env mit dem Passwort aus dem Vault schreiben
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ app_dir }}/.env"
+    owner: root
+    group: root
+    mode: "0600"
+  diff: false
+
+# wait: true wartet, bis alle Healthchecks grün sind.
+# build: Nur bei neuem Code neu bauen, sonst das vorhandene Image behalten.
+- name: Stack starten und auf "healthy" warten
+  community.docker.docker_compose_v2:
+    project_src: "{{ app_dir }}"
+    state: present
+    build: "{{ 'always' if app_repo.changed else 'policy' }}"
+    wait: true
+    wait_timeout: 120
+
+# Läuft auf dem Server selbst, deshalb localhost. Derselbe Test wie in der CI.
+- name: Prüfen, dass die App mit der Datenbank spricht
+  ansible.builtin.uri:
+    url: http://localhost/db
+    return_content: true
+  register: app_db_check
+  until: (app_db_check.json | default({})).datenbank | default('') == 'verbunden'
+  retries: 5
+  delay: 3

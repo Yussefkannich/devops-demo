@@ -1,0 +1,10 @@
+---
+# Richtet einen frischen Ubuntu-24.04-Server ein und rollt die Umgebung aus.
+# Aufruf: ansible-playbook site.yml --ask-vault-pass
+- name: Server einrichten und devops-demo ausrollen
+  hosts: server
+  become: true
+  roles:
+    - common # Updates, SSH-Härtung, Firewall
+    - docker # Docker CE und Compose-Plugin
+    - app    # Repo klonen, .env schreiben, Stack starten und prüfen

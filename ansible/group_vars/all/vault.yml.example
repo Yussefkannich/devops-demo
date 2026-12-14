@@ -1,0 +1,9 @@
+---
+# Vorlage für die Geheimnisse. Diese Datei darf ins Git, sie enthält kein
+# echtes Passwort. Die echte Datei legst du verschlüsselt an:
+#
+#   ansible-vault create group_vars/all/vault.yml
+#
+# und trägst dort diese Zeile mit einem eigenen Passwort ein
+# (z. B. aus "openssl rand -hex 24"; kein einfaches Anführungszeichen verwenden).
+vault_postgres_password: hier-ein-eigenes-passwort

@@ -1,0 +1,18 @@
+---
+# Einstellungen für alle Server. Geheimnisse stehen nicht hier,
+# sondern verschlüsselt in vault.yml (Vorlage: vault.yml.example).
+
+# common: Ports, die UFW von außen durchlässt
+common_ufw_tcp_ports:
+  - "22" # SSH
+  - "80" # Nginx
+
+# app: Woher der Code kommt und wohin er auf dem Server gehört
+app_repo_url: https://github.com/Yussefkannich/devops-demo.git
+app_repo_version: main
+app_dir: /opt/devops-demo
+
+# app: Inhalt der .env
+app_postgres_db: devops
+app_postgres_user: devops
+app_postgres_password: "{{ vault_postgres_password }}" # aus Ansible Vault

@@ -1,0 +1,60 @@
+---
+# Grundhärtung: Updates, automatische Sicherheitsupdates, SSH, Firewall.
+
+- name: Alle Updates einspielen
+  ansible.builtin.apt:
+    upgrade: dist
+    update_cache: true
+    cache_valid_time: 3600 # Paketlisten höchstens einmal pro Stunde neu holen
+    autoremove: true
+    lock_timeout: 300 # frische VM: der erste automatische Update-Lauf hält apt oft noch besetzt
+
+- name: Pakete für automatische Updates und Firewall installieren
+  ansible.builtin.apt:
+    name:
+      - unattended-upgrades
+      - ufw
+    state: present
+
+# Schaltet die tägliche Prüfung und Installation von Sicherheitsupdates ein.
+- name: Unattended-Upgrades aktivieren
+  ansible.builtin.copy:
+    src: 20auto-upgrades
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Dienst unattended-upgrades starten
+  ansible.builtin.service:
+    name: unattended-upgrades
+    state: started
+    enabled: true
+
+# Eigene Datei statt Eingriff in sshd_config. sshd nimmt den ersten Wert, den
+# es findet: "00-" steht vor 50-cloud-init.conf und gewinnt deshalb.
+# validate: Die Datei wird erst geprüft und nur übernommen, wenn sshd sie versteht.
+- name: SSH härten (kein Passwort-Login, kein Root-Login)
+  ansible.builtin.copy:
+    src: 00-haertung.conf
+    dest: /etc/ssh/sshd_config.d/00-haertung.conf
+    owner: root
+    group: root
+    mode: "0600"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: SSH neu starten
+
+# Reihenfolge wichtig: erst die Ports freigeben, dann die Firewall einschalten.
+# Sonst sperrt man sich selbst aus.
+- name: Erlaubte Ports in UFW freigeben
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ common_ufw_tcp_ports }}"
+
+- name: UFW einschalten, alles andere von außen sperren
+  community.general.ufw:
+    state: enabled
+    direction: incoming
+    default: deny
