@@ -5,7 +5,8 @@
 # common: Ports, die UFW von außen durchlässt
 common_ufw_tcp_ports:
   - "22" # SSH
-  - "80" # Nginx
+  - "80"  # Nginx, Umleitung auf HTTPS
+  - "443" # Nginx, HTTPS
 
 # app: Woher der Code kommt und wohin er auf dem Server gehört
 app_repo_url: https://github.com/Yussefkannich/devops-demo.git

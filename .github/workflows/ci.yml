@@ -60,6 +60,9 @@ jobs:
           # Für jeden Lauf ein neues Passwort; es existiert nur auf dem Runner.
           sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
 
+      - name: Selbstsigniertes Zertifikat anlegen
+        run: ./scripts/zertifikat.sh
+
       - name: Compose-Datei prüfen
         run: docker compose config --quiet
 
@@ -69,11 +72,29 @@ jobs:
       - name: Endpunkte prüfen
         run: |
           set -e
+          # --cacert: dem eigenen Zertifikat vertrauen, statt die Prüfung mit -k abzuschalten
+          C="--cacert nginx/certs/fullchain.pem"
           curl -fsS http://localhost/nginx-health
-          curl -fsS http://localhost/ | grep -q "Hallo DevOps"
-          curl -fsS http://localhost/health | grep -q '"status":"ok"'
-          curl -fsS http://localhost/db | grep -q '"datenbank":"verbunden"'
-          echo "Alle Endpunkte antworten."
+          curl -fsS $C https://localhost/ | grep -q "Hallo DevOps"
+          curl -fsS $C https://localhost/health | grep -q '"status":"ok"'
+          curl -fsS $C https://localhost/db | grep -q '"datenbank":"verbunden"'
+          echo "Alle Endpunkte antworten über HTTPS."
+
+      - name: HTTPS-Regeln prüfen
+        run: |
+          set -e
+          C="--cacert nginx/certs/fullchain.pem"
+          # HTTP leitet dauerhaft auf HTTPS um
+          curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://localhost/db \
+            | grep -q '^301 https://localhost/db$'
+          # Sicherheits-Header sind gesetzt, Version wird nicht verraten
+          headers=$(curl -fsSI $C https://localhost/)
+          grep -qi '^strict-transport-security:' <<<"$headers"
+          grep -qi '^x-content-type-options: nosniff' <<<"$headers"
+          if grep -qi '^server: nginx/' <<<"$headers"; then
+            echo "FEHLER: Nginx verrät seine Version"; exit 1
+          fi
+          echo "OK: Umleitung und Sicherheits-Header stimmen."
 
       - name: Netztrennung prüfen (Nginx darf die DB nicht sehen)
         run: |

@@ -22,11 +22,14 @@ docker compose pull nginx db
 echo "==> App-Image neu bauen (ohne Cache, mit aktuellem Basis-Image)"
 docker compose build --pull --no-cache app
 
+echo "==> Zertifikat sicherstellen (legt nur an, wenn keins da ist)"
+./scripts/zertifikat.sh
+
 echo "==> Container austauschen"
 docker compose up -d --wait --wait-timeout 120
 
 echo "==> Prüfen"
-curl -fsS http://localhost/db | grep -q '"datenbank":"verbunden"'
+curl -fsSk https://localhost/db | grep -q '"datenbank":"verbunden"'
 echo "OK: App und Datenbank laufen."
 
 echo "==> Alte, nicht mehr benutzte Images löschen"

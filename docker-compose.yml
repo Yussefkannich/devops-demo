@@ -2,9 +2,12 @@ services:
   nginx:
     image: nginx:1.31-alpine
     ports:
-      - "80:80" # einziger Port, der nach außen offen ist
+      - "80:80"   # nur Umleitung auf HTTPS und Let's-Encrypt-Prüfung
+      - "443:443" # HTTPS, die eigentliche Seite
     volumes:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro # Zertifikat, siehe scripts/zertifikat.sh
+      - ./nginx/acme:/var/www/certbot:ro  # Prüfdateien für Let's Encrypt
     networks:
       - frontend # Nginx kennt nur die App, nicht die Datenbank
     depends_on:

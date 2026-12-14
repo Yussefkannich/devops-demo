@@ -37,6 +37,14 @@
     mode: "0600"
   diff: false
 
+# Selbstsigniert, mit der Server-IP im Zertifikat. "creates": Ein vorhandenes
+# Zertifikat (auch ein späteres von Let's Encrypt) wird nie überschrieben.
+- name: Selbstsigniertes Zertifikat anlegen, falls keins da ist
+  ansible.builtin.command:
+    cmd: "{{ app_dir }}/scripts/zertifikat.sh {{ ansible_host }}"
+    chdir: "{{ app_dir }}"
+    creates: "{{ app_dir }}/nginx/certs/fullchain.pem"
+
 # wait: true wartet, bis alle Healthchecks grün sind.
 # build: Nur bei neuem Code neu bauen, sonst das vorhandene Image behalten.
 - name: Stack starten und auf "healthy" warten
@@ -50,7 +58,8 @@
 # Läuft auf dem Server selbst, deshalb localhost. Derselbe Test wie in der CI.
 - name: Prüfen, dass die App mit der Datenbank spricht
   ansible.builtin.uri:
-    url: http://localhost/db
+    url: https://localhost/db
+    validate_certs: false # selbstsigniert; geprüft wird hier die App, nicht das Zertifikat
     return_content: true
   register: app_db_check
   until: (app_db_check.json | default({})).datenbank | default('') == 'verbunden'

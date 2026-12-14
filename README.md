@@ -6,7 +6,7 @@ Drei Container mit Docker Compose:
 
 | Dienst | Aufgabe | Erreichbar |
 |---|---|---|
-| `nginx` | Reverse Proxy | Port 80 (von außen) |
+| `nginx` | Reverse Proxy, HTTPS | Port 443, Port 80 leitet um |
 | `app` | Flask-App | nur intern, Port 5000 |
 | `db` | PostgreSQL 17 | nur intern, Port 5432 |
 
@@ -28,6 +28,7 @@ Docker mit dem Compose-Plugin (`docker compose version`).
 
 ```bash
 cp .env.example .env      # danach in .env ein eigenes Passwort setzen
+./scripts/zertifikat.sh   # selbstsigniertes Zertifikat für localhost
 docker compose up -d --build
 ```
 
@@ -36,9 +37,48 @@ docker compose up -d --build
 ```bash
 docker compose ps                  # alle drei Dienste sollten "healthy" sein
 curl http://localhost/nginx-health # ok  (Nginx selbst, ohne App)
-curl http://localhost/             # Hallo DevOps
-curl http://localhost/health       # {"status":"ok"}
-curl http://localhost/db           # {"datenbank":"verbunden", ...}
+C="--cacert nginx/certs/fullchain.pem"   # dem eigenen Zertifikat vertrauen
+curl $C https://localhost/         # Hallo DevOps
+curl $C https://localhost/health   # {"status":"ok"}
+curl $C https://localhost/db       # {"datenbank":"verbunden", ...}
+curl -I http://localhost/db        # 301 -> https://localhost/db
+```
+
+Im Browser: `https://localhost`. Die Warnung wegen des selbstsignierten
+Zertifikats ist hier erwartet (siehe unten).
+
+## HTTPS
+
+Nginx nimmt die verschlüsselte Verbindung an (Port 443) und spricht intern
+unverschlüsselt mit der App. Die App muss sich also nicht um Zertifikate kümmern.
+
+| Port | Was passiert |
+|---|---|
+| 80 | nur `/nginx-health`, die Let's-Encrypt-Prüfung und eine 301-Umleitung auf HTTPS |
+| 443 | die eigentliche Seite, TLS 1.2 und 1.3 |
+
+Dazu setzt Nginx Sicherheits-Header (HSTS, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`, `Content-Security-Policy`) und verrät seine
+Versionsnummer nicht (`server_tokens off`).
+
+Zertifikat und Schlüssel liegen in `nginx/certs/` (`fullchain.pem`,
+`privkey.pem`) und kommen nie ins Git. `scripts/zertifikat.sh` erzeugt dort ein
+selbstsigniertes Zertifikat, ein vorhandenes überschreibt es nicht. Weitere Namen
+oder IPs als Argument: `./scripts/zertifikat.sh 10.97.0.244`.
+
+**Selbstsigniert reicht für** lokale Tests, die CI und eine VM ohne Domain:
+Die Verbindung ist verschlüsselt, nur der Browser kennt den Aussteller nicht.
+
+**Für eine echte Domain** braucht es ein Zertifikat von Let's Encrypt. Das geht
+nur, wenn die Domain auf eine öffentliche IP zeigt; eine lokale Multipass-VM
+erreicht Let's Encrypt nicht. Der Weg ist vorbereitet: Port 80 liefert
+`/.well-known/acme-challenge/` aus `nginx/acme/` aus. Mit certbot auf dem Server:
+
+```bash
+certbot certonly --webroot -w /opt/devops-demo/nginx/acme -d beispiel.de
+# danach kopieren (Symlinks sieht der Container nicht):
+cp -L /etc/letsencrypt/live/beispiel.de/{fullchain,privkey}.pem /opt/devops-demo/nginx/certs/
+docker compose exec nginx nginx -s reload
 ```
 
 ## Endpunkte
@@ -79,7 +119,7 @@ Bei jedem Push auf `main` und bei jedem Pull Request läuft
 | Job | Was passiert |
 |---|---|
 | Tests | pytest unter Python 3.13, derselben Version wie im Image |
-| Stack | alle drei Container starten, auf "healthy" warten, Endpunkte und Netztrennung prüfen |
+| Stack | Zertifikat erzeugen, alle drei Container starten, auf "healthy" warten, Endpunkte über HTTPS, Umleitung, Sicherheits-Header und Netztrennung prüfen |
 | Image-Scan | das App-Image mit Trivy auf bekannte Lücken (HIGH/CRITICAL) prüfen |
 
 Stack und Scan starten erst, wenn die Tests grün sind. Ergebnisse: Reiter
@@ -117,9 +157,9 @@ die Umgebung dort aus. Zum Ausprobieren reicht eine lokale VM mit
 
 | Rolle | Was passiert |
 |---|---|
-| `common` | alle Updates einspielen, automatische Sicherheitsupdates, SSH nur mit Schlüssel und ohne root, UFW lässt nur 22/tcp und 80/tcp durch |
+| `common` | alle Updates einspielen, automatische Sicherheitsupdates, SSH nur mit Schlüssel und ohne root, UFW lässt nur 22/tcp, 80/tcp und 443/tcp durch |
 | `docker` | Docker CE und Compose-Plugin aus dem offiziellen Docker-Repo |
-| `app` | Repo nach `/opt/devops-demo` klonen, `.env` schreiben (Rechte 0600), Stack starten, `/db` prüfen |
+| `app` | Repo nach `/opt/devops-demo` klonen, `.env` schreiben (Rechte 0600), selbstsigniertes Zertifikat mit der Server-IP anlegen, Stack starten, `/db` prüfen |
 
 ### 1. VM anlegen
 
@@ -158,7 +198,7 @@ ansible server -m ping --ask-vault-pass   # Verbindung testen
 
 ```bash
 ansible-playbook site.yml --ask-vault-pass
-curl http://<IP-der-VM>/db   # {"datenbank":"verbunden", ...}
+curl -k https://<IP-der-VM>/db   # {"datenbank":"verbunden", ...}
 ```
 
 Das Playbook ist idempotent: Ein zweiter Lauf meldet `changed=0`, solange sich
@@ -182,8 +222,8 @@ schreibt Docker eigene iptables-Regeln, die **vor** den UFW-Regeln greifen. Der
 Port ist dann von außen offen, auch wenn UFW ihn nicht freigibt. `ufw status`
 zeigt davon nichts.
 
-Hier passt beides zusammen, weil nur Nginx Port 80 veröffentlicht und UFW genau
-diesen Port erlaubt. Der eigentliche Schutz der Datenbank ist aber nicht UFW,
+Hier passt beides zusammen, weil nur Nginx die Ports 80 und 443 veröffentlicht und
+UFW genau diese Ports erlaubt. Der eigentliche Schutz der Datenbank ist aber nicht UFW,
 sondern dass sie keinen Port veröffentlicht und im `internal`-Netz hängt. Wer
 später einen weiteren Port nur lokal braucht, bindet ihn an `127.0.0.1`
 (z. B. `"127.0.0.1:5432:5432"`).

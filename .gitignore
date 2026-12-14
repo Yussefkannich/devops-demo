@@ -1,6 +1,10 @@
 # Zugangsdaten gehören nie ins Repository
 .env
 
+# Zertifikate und private Schlüssel
+nginx/certs/
+nginx/acme/
+
 __pycache__/
 *.pyc
 .pytest_cache/
