@@ -243,6 +243,27 @@ docker compose down          # stoppen, Daten bleiben erhalten
 docker compose down -v       # stoppen und Datenbank-Volume löschen
 ```
 
+## Umgang mit Geheimnissen
+
+Passwörter stehen nie in `app/Dockerfile` oder `docker-compose.yml`, sondern nur hier:
+
+| Wo | Wofür | Im Git? |
+|---|---|---|
+| `.env` | lokaler Start mit Docker Compose | nein, steht in `.gitignore` |
+| `ansible/group_vars/all/vault.yml` | Ausrollen mit Ansible | ja, aber nur mit Ansible Vault verschlüsselt |
+
+`docker-compose.yml` enthält nur Platzhalter wie `${POSTGRES_PASSWORD}`. Die
+Vorlagen `.env.example` und `vault.yml.example` enthalten keine echten Passwörter.
+
+Vor jedem Commit die Änderungen auf Geheimnisse durchsehen. Das passiert von
+Hand: Es gibt keinen Git-Hook dafür, und die CI scannt nur die Images, nicht das
+Repo:
+
+```bash
+git diff            # noch nicht vorgemerkte Änderungen
+git diff --staged   # was in den Commit kommt, auch neue Dateien nach git add
+```
+
 ## Passwort ändern
 
 PostgreSQL übernimmt das Passwort aus `.env` nur beim allerersten Start, wenn das
